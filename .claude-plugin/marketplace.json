@@ -1,0 +1,13 @@
+{
+  "name": "mautomic",
+  "owner": {
+    "name": "Mautomic"
+  },
+  "plugins": [
+    {
+      "name": "mautomic-agent-skills",
+      "source": "./",
+      "description": "Skills for building, testing and releasing Mautic 7 plugins."
+    }
+  ]
+}

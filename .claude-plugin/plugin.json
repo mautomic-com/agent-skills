@@ -1,0 +1,12 @@
+{
+  "name": "mautomic-agent-skills",
+  "version": "0.1.0",
+  "description": "Skills for building, testing and releasing Mautic 7 plugins.",
+  "author": {
+    "name": "Mautomic"
+  },
+  "homepage": "https://github.com/mautomic-com/agent-skills",
+  "repository": "https://github.com/mautomic-com/agent-skills",
+  "license": "GPL-3.0-or-later",
+  "keywords": ["mautic", "plugin", "php", "symfony"]
+}

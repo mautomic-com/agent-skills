@@ -1,0 +1,132 @@
+# CI for a Mautic plugin repository. Copy to .github/workflows/ci.yml and set PLUGIN.
+# See references/ci.md in the mautic-plugin-dev skill for why each step is there.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGIN: FooBundle          # the plugin's folder name under plugins/
+  MAUTIC_BRANCH: "7.x"
+  COMPOSER_PROCESS_TIMEOUT: 0
+  COMPOSER_NO_INTERACTION: 1
+  COMPOSER_NO_AUDIT: 1
+
+jobs:
+  lint:
+    name: "PHPStan + CS"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, dom, filter, gd, json, zip
+
+      - name: Clone Mautic
+        run: git clone --depth 1 --branch "$MAUTIC_BRANCH" https://github.com/mautic/mautic.git mautic
+
+      # A real directory, not a symlink: phpstan.neon includes ../../phpstan.neon relative to itself.
+      - uses: actions/checkout@v4
+        with:
+          path: mautic/plugins/${{ env.PLUGIN }}
+
+      - uses: ramsey/composer-install@v3
+        with:
+          working-directory: mautic
+
+      # PHPStan reads var/cache/test/AppKernelTestDebugContainer.xml; booting the console in test/debug writes it.
+      - name: Build the test container for PHPStan
+        working-directory: mautic
+        env:
+          APP_ENV: test
+          APP_DEBUG: 1
+        run: php bin/console > /dev/null 2>&1 || true
+
+      - name: PHPStan
+        working-directory: mautic
+        run: php -d memory_limit=1G bin/phpstan analyse -c "plugins/$PLUGIN/phpstan.neon" "plugins/$PLUGIN" --no-progress
+
+      - name: Coding standards
+        working-directory: mautic
+        run: bin/php-cs-fixer fix "plugins/$PLUGIN" --dry-run --diff --config=.php-cs-fixer.php --using-cache=no
+
+  tests:
+    name: "PHPUnit"
+    runs-on: ubuntu-latest
+    services:
+      database:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: yes
+          MYSQL_DATABASE: mautictest
+        ports:
+          - 3306
+        options: >-
+          --shm-size=2gb
+          --tmpfs=/var/lib/mysql
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_mysql, dom, filter, gd, json, zip
+
+      - name: Clone Mautic
+        run: git clone --depth 1 --branch "$MAUTIC_BRANCH" https://github.com/mautic/mautic.git mautic
+
+      - uses: actions/checkout@v4
+        with:
+          path: mautic/plugins/${{ env.PLUGIN }}
+
+      - uses: ramsey/composer-install@v3
+        with:
+          working-directory: mautic
+
+      - name: Unit tests
+        working-directory: mautic
+        run: |
+          if [ -d "plugins/$PLUGIN/Tests/Unit" ]; then
+            php bin/phpunit "plugins/$PLUGIN/Tests/Unit/" --testdox
+          else
+            echo "No Tests/Unit"
+          fi
+
+      - name: Functional tests
+        working-directory: mautic
+        env:
+          MAUTIC_ENV: test
+          DB_PORT: ${{ job.services.database.ports[3306] }}
+        run: |
+          if [ -d "plugins/$PLUGIN/Tests/Functional" ]; then
+            rm -rf var/cache
+            php -d zend.assertions=1 bin/phpunit -d memory_limit=1G --configuration app/phpunit.xml.dist "plugins/$PLUGIN/Tests/Functional/" --testdox
+          else
+            echo "No Tests/Functional"
+          fi
+
+  harness:
+    name: "Harness"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell syntax
+        run: for f in harness/*.sh; do bash -n "$f"; done
+
+      # Plugin-specific structural checks that need no Mautic (harness/check-*.sh), if any.
+      - name: Structural checks
+        run: |
+          for f in harness/check-*.sh; do
+            [ -e "$f" ] || continue
+            bash "$f"
+          done
