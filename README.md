@@ -19,7 +19,7 @@ Install once per computer, not per plugin repository: the skills then apply in e
 **Any tool**: clone this repository and link the skills into your tools' personal skill folders.
 
 ```bash
-git clone git@github.com:mautomic-com/agent-skills.git ~/src/agent-skills
+git clone https://github.com/mautomic-com/agent-skills.git ~/src/agent-skills
 ~/src/agent-skills/install.sh
 ```
 
